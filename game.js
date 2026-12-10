@@ -109,7 +109,6 @@
   // =========================================================================
   const Sound = {
     ctx: null,
-    muted: false,
 
     unlock() {
       if (!this.ctx) {
@@ -121,8 +120,19 @@
       }
     },
 
+    syncWithSDK() {
+      if (!this.ctx) return;
+      if (YT.isAudioEnabled) {
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } else if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    },
+
     canPlay() {
-      return !this.muted && YT.isAudioEnabled && this.ctx && this.ctx.state === 'running';
+      return YT.isAudioEnabled && this.ctx && this.ctx.state === 'running';
     },
 
     playDrop() {
@@ -220,7 +230,6 @@
   // =========================================================================
   // 3. TIER DEFINITIONS (Asteroid -> Moon -> Planet -> Gas Giant -> Star -> Black Hole)
   // =========================================================================
-  // Radii are defined in virtual world units (World Width = 400, World Height = 640)
   const TIERS = [
     { name: 'Pebble',      group: 'Asteroid',  r: 16,  points: 2,   c1: '#B8B2A6', c2: '#6B655E', type: 'asteroid' },
     { name: 'Asteroid',    group: 'Asteroid',  r: 23,  points: 5,   c1: '#D49A6A', c2: '#7D4E2D', type: 'asteroid' },
@@ -283,8 +292,7 @@
   let totalTime = 0;
   let lastFrameTime = performance.now();
 
-  // UI Hitboxes (in screen pixels)
-  let muteBtnRect = { x: 0, y: 0, w: 40, h: 40 };
+  // UI Hitbox (in screen pixels)
   let restartBtnRect = { x: 0, y: 0, w: 180, h: 52 };
 
   // =========================================================================
@@ -351,7 +359,7 @@
     dangerTimer = 0;
     dropCooldown = 0;
     screenShake = 0;
-    currentTier = 0; // Start with a clean Pebble ready to drop immediately
+    currentTier = 0;
     nextTier = rollSpawnTier();
     aimX = WORLD_W * 0.5;
   }
@@ -600,7 +608,6 @@
         const my = (pair.a.y + pair.b.y) * 0.5;
         const mvx = (pair.a.vx + pair.b.vx) * 0.35;
         const mvy = Math.min(0, (pair.a.vy + pair.b.vy) * 0.35) - 45;
-        const currentDef = TIERS[pair.a.tier];
 
         if (pair.a.tier < TIERS.length - 1) {
           const nextIdx = pair.a.tier + 1;
@@ -625,7 +632,6 @@
           screenShake = Math.min(10, 2.5 + nextIdx * 0.8);
           Sound.playMerge(nextIdx);
         } else {
-          // Two Black Holes merge into a Supernova! Clears nearby small bodies & awards huge bonus
           const bonus = 1000;
           addScore(bonus, mx, my, '#FDE047');
           spawnParticles(mx, my, '#A855F7', '#FDE047', 42, 1.8);
@@ -648,7 +654,6 @@
     // 4. Check Danger Line (Game over if any settled body stays above DANGER_Y for 3.0 seconds)
     let maxBodyTimer = 0;
     for (const b of bodies) {
-      // Give newly dropped bodies 1.1s grace period so falling past the line doesn't trip the timer
       if (b.age > 1.1 && b.y - b.r < DANGER_Y) {
         b.aboveTimer += dt;
         if (b.aboveTimer > maxBodyTimer) maxBodyTimer = b.aboveTimer;
@@ -680,7 +685,6 @@
     ctx.globalAlpha = alpha;
     ctx.translate(x, y);
 
-    // Outer aura for Star and Black Hole
     if (def.type === 'star') {
       const aura = ctx.createRadialGradient(0, 0, r * 0.7, 0, 0, r * 1.45);
       aura.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
@@ -702,7 +706,6 @@
 
     ctx.rotate(angle);
 
-    // Base sphere gradient
     const grad = ctx.createRadialGradient(-r * 0.32, -r * 0.32, r * 0.1, 0, 0, r);
     grad.addColorStop(0, def.c1);
     grad.addColorStop(1, def.c2);
@@ -710,7 +713,6 @@
     ctx.fillStyle = grad;
     ctx.beginPath();
     if (def.type === 'asteroid') {
-      // Slightly faceted lumpy silhouette inside collision radius
       const pts = 10;
       for (let i = 0; i < pts; i++) {
         const a = (i / pts) * Math.PI * 2;
@@ -726,17 +728,14 @@
     }
     ctx.fill();
 
-    // Rim highlight
     ctx.lineWidth = Math.max(1.2, r * 0.04);
     ctx.strokeStyle = def.type === 'blackhole' ? '#C084FC' : 'rgba(255,255,255,0.22)';
     ctx.stroke();
 
-    // Surface details by celestial class
     ctx.save();
     ctx.clip();
 
     if (def.type === 'asteroid' || def.type === 'moon') {
-      // Craters
       ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
       const craters = [
         { cx: -0.32, cy: -0.2, cr: 0.22 },
@@ -750,14 +749,12 @@
         ctx.fill();
       }
     } else if (def.type === 'planet') {
-      // Continents / bands
       ctx.fillStyle = tierIdx === 4 ? 'rgba(52, 211, 153, 0.55)' : 'rgba(253, 186, 116, 0.35)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.2, -r * 0.15, r * 0.42, r * 0.24, 0.4, 0, Math.PI * 2);
       ctx.ellipse(r * 0.3, r * 0.25, r * 0.35, r * 0.2, -0.3, 0, Math.PI * 2);
       ctx.fill();
     } else if (def.type === 'gas' || def.type === 'gas_ring') {
-      // Atmospheric stripes
       ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.fillRect(-r, -r * 0.45, r * 2, r * 0.16);
       ctx.fillRect(-r, r * 0.05, r * 2, r * 0.22);
@@ -765,7 +762,6 @@
       ctx.fillRect(-r, -r * 0.18, r * 2, r * 0.14);
       ctx.fillRect(-r, r * 0.38, r * 2, r * 0.15);
     } else if (def.type === 'star') {
-      // Solar flare core
       const core = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.75);
       core.addColorStop(0, '#FFFFFF');
       core.addColorStop(1, 'rgba(254, 240, 138, 0)');
@@ -774,7 +770,6 @@
       ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
       ctx.fill();
     } else if (def.type === 'blackhole') {
-      // Event horizon void + photon ring
       ctx.fillStyle = '#03010A';
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
@@ -789,7 +784,6 @@
 
     ctx.restore();
 
-    // Planetary ring overlay for Ringed Gas Giant
     if (def.type === 'gas_ring') {
       ctx.strokeStyle = 'rgba(233, 213, 255, 0.78)';
       ctx.lineWidth = Math.max(3, r * 0.11);
@@ -798,7 +792,6 @@
       ctx.stroke();
     }
 
-    // Specular glossy highlight
     if (def.type !== 'blackhole') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.beginPath();
@@ -864,63 +857,19 @@
     ctx.font = '800 20px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillText(bestScore.toLocaleString(), bestX, hudCenterY + 9);
 
-    // Next Celestial Preview & Mute Button on Top Right
-    const btnSize = 38;
-    muteBtnRect = {
-      x: viewW - padX - btnSize,
-      y: hudCenterY - btnSize * 0.5,
-      w: btnSize,
-      h: btnSize
-    };
-
-    // Draw Mute Button
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-    drawRoundRect(ctx, muteBtnRect.x, muteBtnRect.y, muteBtnRect.w, muteBtnRect.h, 10);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Speaker Icon
-    ctx.save();
-    ctx.translate(muteBtnRect.x + btnSize * 0.5, muteBtnRect.y + btnSize * 0.5);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.beginPath();
-    ctx.moveTo(-7, -4);
-    ctx.lineTo(-2, -4);
-    ctx.lineTo(4, -9);
-    ctx.lineTo(4, 9);
-    ctx.lineTo(-2, 4);
-    ctx.lineTo(-7, 4);
-    ctx.closePath();
-    ctx.fill();
-
-    const isMuted = Sound.muted || !YT.isAudioEnabled;
-    ctx.strokeStyle = isMuted ? '#F87171' : '#38BDF8';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (isMuted) {
-      ctx.moveTo(7, -4);
-      ctx.lineTo(13, 4);
-      ctx.moveTo(13, -4);
-      ctx.lineTo(7, 4);
-    } else {
-      ctx.arc(5, 0, 5, -0.6, 0.6);
-    }
-    ctx.stroke();
-    ctx.restore();
-
-    // Next Preview Pill
-    const nextBoxX = muteBtnRect.x - 76;
+    // Next Celestial Preview on Top Right
+    const nextBoxW = 68;
+    const nextBoxH = 42;
+    const nextBoxX = viewW - padX - nextBoxW;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-    drawRoundRect(ctx, nextBoxX, hudCenterY - 21, 66, 42, 12);
+    drawRoundRect(ctx, nextBoxX, hudCenterY - nextBoxH * 0.5, nextBoxW, nextBoxH, 12);
     ctx.fill();
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('NEXT', nextBoxX + 8, hudCenterY);
-    drawCelestialBody(ctx, nextTier, nextBoxX + 48, hudCenterY, 12, 0, 1);
+    ctx.fillText('NEXT', nextBoxX + 9, hudCenterY);
+    drawCelestialBody(ctx, nextTier, nextBoxX + 49, hudCenterY, 12, 0, 1);
 
     // 3. Containment Chamber (Scaled World Space)
     const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
@@ -1010,7 +959,6 @@
       const drawR = b.r * b.scaleAnim;
       drawCelestialBody(ctx, b.tier, b.x, b.y, drawR, b.angle, 1);
 
-      // Flash red tint on individual body violating danger line
       if (b.aboveTimer > 0.3 && !isGameOver) {
         const warnAlpha = 0.2 + 0.25 * Math.abs(Math.sin(totalTime * 12));
         ctx.fillStyle = `rgba(239, 68, 68, ${warnAlpha})`;
@@ -1143,13 +1091,6 @@
   function handlePointerDown(clientX, clientY) {
     Sound.unlock();
 
-    // Mute toggle
-    if (isInsideRect(clientX, clientY, muteBtnRect)) {
-      Sound.muted = !Sound.muted;
-      return;
-    }
-
-    // Game Over restart
     if (isGameOver) {
       if (isInsideRect(clientX, clientY, restartBtnRect)) {
         resetGame();
@@ -1164,7 +1105,6 @@
 
   function handlePointerMove(clientX) {
     if (isGameOver || isPaused) return;
-    // Allow aiming on hover (desktop) or drag (touch)
     aimX = screenToWorldX(clientX);
   }
 
@@ -1230,6 +1170,7 @@
       },
       (enabled) => {
         if (enabled) Sound.unlock();
+        Sound.syncWithSDK();
       }
     );
 
@@ -1238,7 +1179,6 @@
       bestScore = saved.bestScore;
     }
 
-    // Draw first frame immediately and notify YouTube Playables SDK
     render();
     YT.firstFrameReady();
     YT.gameReady();
